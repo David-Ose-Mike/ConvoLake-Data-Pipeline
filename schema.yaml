@@ -1,0 +1,56 @@
+dataset: Customer-Care-Emails
+
+primary_key: []
+
+columns:
+  - name: subject
+    type: string
+    nullable: false
+
+  - name: sender
+    type: string
+    nullable: false
+
+  - name: receiver
+    type: string
+    nullable: false
+
+  - name: timestamp
+    type: timestamp
+    nullable: false
+
+  - name: message_body
+    type: string
+    nullable: false
+
+  - name: thread_id
+    type: string
+    nullable: false
+
+  - name: email_types
+    type: string
+    nullable: false
+
+  - name: email_status
+    type: string
+    nullable: false
+
+  - name: email_criticality
+    type: string
+    nullable: false
+
+  - name: product_types
+    type: string
+    nullable: false
+
+  - name: agent_effectivity
+    type: string
+    nullable: false
+
+  - name: agent_efficiency
+    type: string
+    nullable: false
+
+  - name: customer_satisfaction
+    type: float
+    nullable: false
