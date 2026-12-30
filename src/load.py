@@ -1,135 +1,85 @@
-from airflow.providers.postgres.hooks.postgres import PostgresHook
-import psycopg2
 import os
+from io import BytesIO
+from urllib.parse import urlparse
+
 import pandas as pd
-from psycopg2.extensions import cursor as Cursor
-from psycopg2.extras import execute_values
+import pyarrow as pa
+import pyarrow.parquet as pq
 from dotenv import load_dotenv
+from minio import Minio
+
 from config.logger import logger
-from pathlib import Path
 
 load_dotenv()
 
 
-def check_postgres_connection() -> bool:
-    """Check if PostgreSQL is ready for connections."""
+def get_minio_client() -> Minio:
+    """Create a MinIO client using environment variables."""
+    endpoint = urlparse(os.getenv("MINIO_ENDPOINT"))
 
-    hook = PostgresHook(postgres_conn_id="convoflow_postgres")
+    return Minio(
+        endpoint.netloc,
+        access_key=os.getenv("MINIO_ROOT_USER"),
+        secret_key=os.getenv("MINIO_ROOT_PASSWORD"),
+        secure=endpoint.scheme == "https",
+    )
 
-    with hook.get_conn() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute("SELECT 1")
-            result = cursor.fetchone()
 
-    if result is None or result[0] != 1:
-        raise RuntimeError("PostgreSQL connection check failed")
+def check_minio_connection(client: Minio, bucket: str) -> None:
+    """Verify that the target bucket exists."""
+    if not client.bucket_exists(bucket):
+        raise RuntimeError(f"MinIO bucket '{bucket}' does not exist")
 
+    logger.info("MinIO bucket verified: %s", bucket)
     return True
 
 
-def get_connection():
-    """Return a PostgreSQL database connection."""
-
-    connection = psycopg2.connect(
-        host=os.getenv("POSTGRES_HOST"),
-        port=os.getenv("POSTGRES_PORT"),
-        dbname=os.getenv("POSTGRES_DB"),
-        user=os.getenv("POSTGRES_USER"),
-        password=os.getenv("POSTGRES_PASSWORD"),
-        connect_timeout=10,
-    )
-
-    return connection, connection.cursor()
-
-
-def load_data(df: pd.DataFrame, cursor: Cursor) -> None:
-    """Load cleaned customer care emails into PostgreSQL."""
-
+def load_to_minio(df: pd.DataFrame) -> None:
+    """Upload date-partitioned Parquet files to MinIO."""
     if df.empty:
         raise ValueError("Cannot load an empty DataFrame")
 
-    required_columns = [
-        "subject",
-        "sender",
-        "receiver",
-        "timestamp",
-        "message_body",
-        "thread_id",
-        "email_types",
-        "email_status",
-        "email_criticality",
-        "product_types",
-        "agent_effectivity",
-        "agent_efficiency",
-        "customer_satisfaction",
-    ]
-
-    if set(required_columns) != set(df.columns):
-        missing = set(required_columns) - set(df.columns)
-        unexpected = set(df.columns) - set(required_columns)
-
-        raise ValueError(
-            f"Column mismatch | Missing: {missing} | Unexpected: {unexpected}"
-        )
-
-    records = list(
-        df[required_columns].itertuples(index=False, name=None)
-    )
-
-    # Replace existing records for idempotent loading
-    cursor.execute("TRUNCATE TABLE email_threads RESTART IDENTITY")
-
-    query = """
-        INSERT INTO email_threads (
-            subject,
-            sender,
-            receiver,
-            timestamp,
-            message_body,
-            thread_id,
-            email_types,
-            email_status,
-            email_criticality,
-            product_types,
-            agent_effectivity,
-            agent_efficiency,
-            customer_satisfaction
-        )
-        VALUES %s
-    """
-
-    execute_values(
-        cursor,
-        query,
-        records,
-        page_size=1000,
-    )
-
-
-def load_to_postgres(df: pd.DataFrame, ddl_path: str | Path) -> None:
-    """Create the table and load data in one transaction."""
-
-    connection, cursor = get_connection()
-
     try:
-        cursor.execute(
-            Path(ddl_path).read_text(encoding="utf-8")
-        )
+        client = get_minio_client()
+        bucket = os.getenv("MINIO_BUCKET")
 
-        load_data(df, cursor)
+        if not check_minio_connection(client, bucket):
+            raise
 
-        connection.commit()
+        df = df.copy()
+        df["email_date"] = df["timestamp"].dt.strftime("%Y-%m-%d")
+
+        for email_date, partition in df.groupby("email_date"):
+            buffer = BytesIO()
+
+            table = pa.Table.from_pandas(
+                partition.drop(columns=["email_date"]),
+                preserve_index=False,
+            )
+            pq.write_table(table, buffer, compression="snappy")
+
+            buffer.seek(0)
+
+            object_name = (
+                f"customer_care_emails/"
+                f"email_date={email_date}/part-0001.parquet"
+            )
+
+            client.put_object(
+                bucket,
+                object_name,
+                buffer,
+                length=buffer.getbuffer().nbytes,
+                content_type="application/octet-stream",
+            )
+
+            logger.info("Uploaded Parquet: %s", object_name)
 
         logger.info(
-            "Successfully loaded %d records into PostgreSQL",
+            "Successfully uploaded %d records to MinIO",
             len(df),
         )
 
     except Exception:
-        connection.rollback()
-        logger.exception("PostgreSQL loading failed")
+        logger.exception("MinIO loading failed")
         raise
-
-    finally:
-        cursor.close()
-        connection.close()

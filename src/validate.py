@@ -4,7 +4,7 @@ import yaml
 from config.logger import logger
 from .ingest import read_csv_file
 FILE_PATH = Path("data/dataset.csv")
-SCHEMA_PATH = "schema.yaml"
+SCHEMA_PATH = "schema_contract.yaml"
 
 def validate_columns(df:pd.DataFrame, SCHEMA_PATH:str | Path) -> None:
     """Validate DataFrame columns against the YAML schema."""

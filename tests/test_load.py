@@ -1,36 +1,34 @@
-
-import sys
 from unittest.mock import MagicMock, patch
 
-sys.modules["airflow.providers.postgres"] = MagicMock()
-sys.modules["airflow.providers.postgres.hooks"] = MagicMock()
-sys.modules["airflow.providers.postgres.hooks.postgres"] = MagicMock()
 import pandas as pd
 import pytest
-from unittest.mock import MagicMock, patch
-from src.load import load_data
+
+from src.transform import transform_data
+from src.load import load_to_minio, check_minio_connection
 
 
 def test_empty_dataframe():
     with pytest.raises(ValueError):
-        load_data(pd.DataFrame(), MagicMock())
+        load_to_minio(pd.DataFrame())
 
 
-def test_invalid_columns():
-    df = pd.DataFrame({"subject": ["Test"]})
+def test_missing_bucket():
+    client = MagicMock()
+    client.bucket_exists.return_value = False
 
-    with pytest.raises(ValueError):
-        load_data(df, MagicMock())
+    with pytest.raises(RuntimeError):
+        check_minio_connection(client, "convolake")
 
 
-@patch("src.load.execute_values")
-def test_valid_data(mock_execute_values):
+@patch("src.load.get_minio_client")
+@patch("src.load.check_minio_connection")
+def test_valid_data(mock_check, mock_client, monkeypatch):
+    monkeypatch.setenv("MINIO_BUCKET", "convolake")
+
     df = pd.read_csv("data/dataset.csv")
-    cursor = MagicMock()
+    df = transform_data(df)
 
-    load_data(df, cursor)
+    load_to_minio(df)
 
-    cursor.execute.assert_called_once_with(
-        "TRUNCATE TABLE email_threads RESTART IDENTITY"
-    )
-    mock_execute_values.assert_called_once()
+    mock_check.assert_called_once()
+    assert mock_client.return_value.put_object.called

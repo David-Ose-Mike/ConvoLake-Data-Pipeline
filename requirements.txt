@@ -1,2 +1,5 @@
 pandas
 PyYAML
+minio
+pyarrow
+python-dotenv

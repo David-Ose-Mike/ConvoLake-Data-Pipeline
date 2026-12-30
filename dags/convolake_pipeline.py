@@ -10,19 +10,18 @@ from src.validate import (
     validate_types,
 )
 from src.transform import transform_data
-from src.load import load_to_postgres
+from src.load import load_to_minio
 
 
 BASE_PATH = Path("/opt/airflow")
 
 CSV_PATH = BASE_PATH / "data/dataset.csv"
-SCHEMA_PATH = BASE_PATH / "schema.yaml"
+SCHEMA_PATH = BASE_PATH / "schema_contract.yaml"
 MANIFEST_PATH = BASE_PATH / "manifest.yaml"
-DDL_PATH = BASE_PATH / "sql/ddl.sql"
 
 
 @dag(
-    dag_id="convoflow_pipeline",
+    dag_id="convolake_pipeline",
     start_date=datetime(2026, 12, 1),
     schedule=None,
     catchup=False,
@@ -31,9 +30,9 @@ DDL_PATH = BASE_PATH / "sql/ddl.sql"
         "retries": 3,
         "retry_delay": timedelta(seconds=30),
     },
-    tags=["convoflow", "postgres"],
+    tags=["convolake", "minio", "parquet"],
 )
-def convoflow_pipeline():
+def convolake_pipeline():
 
     @task(task_id="validate_data")
     def validate_data():
@@ -50,9 +49,9 @@ def convoflow_pipeline():
 
         clean_df = transform_data(df)
 
-        load_to_postgres(clean_df, DDL_PATH)
+        load_to_minio(clean_df)
 
     validate_data() >> transform_and_load()
 
 
-convoflow_pipeline()
+convolake_pipeline()

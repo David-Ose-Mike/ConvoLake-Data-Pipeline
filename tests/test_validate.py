@@ -9,7 +9,7 @@ from src.validate import (
 )
 
 FILE_PATH = "data/dataset.csv"
-SCHEMA_PATH = "schema.yaml"
+SCHEMA_PATH = "schema_contract.yaml"
 MANIFEST_PATH = "manifest.yaml"
 
 
