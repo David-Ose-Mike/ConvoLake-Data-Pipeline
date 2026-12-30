@@ -20,6 +20,3 @@ def read_csv_file(FILE_PATH:str | Path) -> pd.DataFrame:
     except Exception as e:
         logger.exception(f"Error occured while trying to load csv file: {e}")
         raise
-
-
-print(read_csv_file(FILE_PATH).columns.to_list())
